@@ -1,4 +1,8 @@
-# How a Coding Agent Harness Works: Building One for Gemini Neon on Vertex AI
+# How a Coding Agent Harness Works: Building a Harness for Gemini Neon on Vertex AI
+
+This blog post was a collaboration between Gemini Neon and Patrick Toulme. 
+
+IMPORTANT: This blog post uses the Gemini Vertex API at API pricing. Do not attempt to use any Antigravity quota or authentication with this blog, as that is a violation of the terms of service.
 
 A coding agent feels mysterious until you open the hood and look at the HTTP payloads. Underneath every terminal agent is a surprisingly small loop:
 
@@ -21,17 +25,7 @@ Rather than describing the architecture in the abstract, this walkthrough opens 
 
 ## The Architecture at a Glance
 
-```mermaid
-flowchart TD
-    U[User Prompt] --> DB[(SQLite: harness.db)]
-    DB -->|Load contents[] in seq order| V[Vertex AI: gemini-4-neon]
-    P[System Prompt + 4 Tool Schemas] --> V
-    V -->|Raw JSON Response| DB
-    V --> C{Any functionCall parts?}
-    C -->|Yes| T[Run local tools: read / write / edit / bash]
-    T -->|Append role=user functionResponse parts| DB
-    C -->|No| OUT[Print final assistant text]
-```
+![How the Coding Agent Harness Loop Works](./docs/images/architecture-loop.png)
 
 Every component maps to one small file in `src/`:
 
@@ -674,6 +668,8 @@ Here are the actual `api_turns` and `tool_calls` rows recorded in `/tmp/demo-app
 | 4 | `bash` | `{"command":"bun test"}` | 0 | 48 |
 
 Watch `prompt_tokens` grow monotonically across turns (`854 -> 1241 -> 1470 -> 1581`). Because the LLM is stateless, every turn resends the growing `messages` log. Seeing those numbers in SQLite makes the cost of verbose tool outputs obvious right away, which is why real harnesses truncate large outputs aggressively.
+
+![Live Run Anatomy: 4 Turns and Monotonic Token Growth](./docs/images/turn-lifecycle.png)
 
 And because `messages.content_json` stores the exact `Content` payload, resuming a finished session from a brand new process is a one line lookup:
 
