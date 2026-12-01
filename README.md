@@ -24,12 +24,14 @@ For a full walkthrough covering the system prompt, JSON tool schemas, first turn
 bun install
 ```
 
-3. Authenticate with GCP Application Default Credentials and set your GCP project:
+3. Authenticate with GCP Application Default Credentials and configure your GCP project (env var, `.env` file copied from `.env.example`, `--project`, or `gcloud config set project`):
 
 ```bash
 gcloud auth application-default login
 export GOOGLE_CLOUD_PROJECT="your-gcp-project-id"
 ```
+
+You can also copy `.env.example` to `.env` (Bun loads `.env` automatically and `.gitignore` excludes it).
 
 Optional environment variables (defaults shown):
 
@@ -86,6 +88,8 @@ tests/
   tools.test.ts
   db.test.ts
   agent.test.ts
+  vertex.test.ts
+.env.example   Template for local Vertex AI environment variables
 BLOG.md        Companion deep dive walkthrough with real captured Vertex AI traces
 ```
 

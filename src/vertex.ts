@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { GoogleGenAI, ThinkingLevel, type Content, type Tool } from "@google/genai";
 
 export const DEFAULT_MODEL = "gemini-4-neon";
@@ -65,17 +68,79 @@ export function parseThinkingLevel(value?: string): ThinkingLevel {
   }
 }
 
-export function resolveVertexConfig(overrides: VertexConfigOverrides = {}): VertexConfig {
-  const project =
-    overrides.project ?? process.env.GOOGLE_CLOUD_PROJECT ?? process.env.GCLOUD_PROJECT ?? "";
+export interface ProjectDetectionDeps {
+  env?: Record<string, string | undefined>;
+  adcPath?: string;
+  readGcloudProject?: () => string | null;
+}
+
+function readAdcQuotaProject(adcPath: string): string | null {
+  if (!existsSync(adcPath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(adcPath, "utf8")) as { quota_project_id?: unknown };
+    if (typeof parsed.quota_project_id === "string" && parsed.quota_project_id.trim().length > 0) {
+      return parsed.quota_project_id.trim();
+    }
+  } catch {
+    // Ignore unreadable or non JSON credential files.
+  }
+  return null;
+}
+
+function readGcloudConfigProject(): string | null {
+  try {
+    const proc = Bun.spawnSync(["gcloud", "config", "get-value", "project"], {
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    if (proc.exitCode !== 0) return null;
+    const out = proc.stdout.toString().trim();
+    if (!out || out === "(unset)") return null;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the GCP project ID from explicit flag, env vars (.env or shell),
+ * ADC quota_project_id, or active gcloud CLI config.
+ */
+export function detectGcpProject(
+  explicitProject?: string,
+  deps: ProjectDetectionDeps = {}
+): string {
+  if (explicitProject?.trim()) return explicitProject.trim();
+
+  const env = deps.env ?? process.env;
+  const fromEnv = env.GOOGLE_CLOUD_PROJECT ?? env.GCLOUD_PROJECT ?? env.GCP_PROJECT;
+  if (fromEnv?.trim()) return fromEnv.trim();
+
+  const adcPath =
+    deps.adcPath ??
+    env.GOOGLE_APPLICATION_CREDENTIALS ??
+    join(homedir(), ".config/gcloud/application_default_credentials.json");
+  const fromAdc = readAdcQuotaProject(adcPath);
+  if (fromAdc) return fromAdc;
+
+  const readGcloud = deps.readGcloudProject ?? readGcloudConfigProject;
+  return readGcloud() ?? "";
+}
+
+export function resolveVertexConfig(
+  overrides: VertexConfigOverrides = {},
+  deps: ProjectDetectionDeps = {}
+): VertexConfig {
+  const env = deps.env ?? process.env;
+  const project = detectGcpProject(overrides.project, deps);
   const location =
     overrides.location ??
-    process.env.GOOGLE_CLOUD_LOCATION ??
-    process.env.VERTEX_LOCATION ??
+    env.GOOGLE_CLOUD_LOCATION ??
+    env.VERTEX_LOCATION ??
     DEFAULT_LOCATION;
-  const model = overrides.model ?? process.env.VERTEX_MODEL ?? DEFAULT_MODEL;
+  const model = overrides.model ?? env.VERTEX_MODEL ?? DEFAULT_MODEL;
   const thinkingLevel = parseThinkingLevel(
-    overrides.thinkingLevel ?? process.env.VERTEX_THINKING_LEVEL
+    overrides.thinkingLevel ?? env.VERTEX_THINKING_LEVEL
   );
 
   return { project, location, model, thinkingLevel };
@@ -101,7 +166,12 @@ export class VertexGeminiClient implements LlmClient {
   constructor(private readonly config: Pick<VertexConfig, "project" | "location">) {
     if (!config.project) {
       throw new Error(
-        "Missing GCP project ID. Set GOOGLE_CLOUD_PROJECT or pass --project <gcp-project-id>."
+        [
+          "Missing GCP project ID. Configure one of:",
+          "  1. export GOOGLE_CLOUD_PROJECT=<gcp-project-id> (or put it in .env)",
+          "  2. pass --project <gcp-project-id>",
+          "  3. gcloud config set project <gcp-project-id>",
+        ].join("\n")
       );
     }
 
