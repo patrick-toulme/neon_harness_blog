@@ -29,15 +29,7 @@ Rather than describing the architecture in the abstract, this walkthrough opens 
 
 Every component maps to one small file in `src/`:
 
-| File | Responsibility |
-| --- | --- |
-| `src/prompt.ts` | Builds the `systemInstruction` text with workspace context (`cwd`, OS, date) |
-| `src/tools.ts` | Declares JSON schemas and implements `read`, `write`, `edit`, and `bash` |
-| `src/vertex.ts` | Configures `@google/genai` for GCP Vertex AI (`global` endpoint) and strips transport headers |
-| `src/db.ts` | SQLite store (`sessions`, `messages`, `tool_calls`, `api_turns`) using `bun:sqlite` |
-| `src/agent.ts` | The agent loop: load history, call Vertex, persist response, execute tools, repeat |
-| `src/format.ts` | Renders human readable transcripts and raw JSON turn dumps |
-| `src/cli.ts` | CLI for interactive REPL, single prompt runs, `sessions`, `inspect`, and `show-prompt` |
+![Repository Architecture: Seven Files in src/](./docs/images/project-files-table.png)
 
 For the walkthrough below, we created a tiny workspace in `/tmp/demo-app` with two files: a buggy cart calculator and a failing Bun test.
 
@@ -653,19 +645,7 @@ CREATE TABLE api_turns (
 
 Here are the actual `api_turns` and `tool_calls` rows recorded in `/tmp/demo-app/harness.db` for session `8fd8be35`:
 
-| `turn_index` | `prompt_tokens` | `thoughts_tokens` | `candidates_tokens` | `total_tokens` | `finish_reason` |
-| ---: | ---: | ---: | ---: | ---: | --- |
-| 1 | 854 | 41 | 39 | 934 | `STOP` |
-| 2 | 1241 | 128 | 71 | 1440 | `STOP` |
-| 3 | 1470 | 12 | 18 | 1500 | `STOP` |
-| 4 | 1581 | 12 | 66 | 1659 | `STOP` |
-
-| `id` | `name` | `args_json` | `is_error` | `duration_ms` |
-| ---: | --- | --- | ---: | ---: |
-| 1 | `read` | `{"path":"cart.ts"}` | 0 | 1 |
-| 2 | `read` | `{"path":"cart.test.ts"}` | 0 | 0 |
-| 3 | `edit` | `{"path":"cart.ts","old_string":"...","new_string":"..."}` | 0 | 1 |
-| 4 | `bash` | `{"command":"bun test"}` | 0 | 48 |
+![Recorded SQLite Rows from Live Run (session 8fd8be35)](./docs/images/sqlite-rows-table.png)
 
 Watch `prompt_tokens` grow monotonically across turns (`854 -> 1241 -> 1470 -> 1581`). Because the LLM is stateless, every turn resends the growing `messages` log. Seeing those numbers in SQLite makes the cost of verbose tool outputs obvious right away, which is why real harnesses truncate large outputs aggressively.
 
